@@ -55,7 +55,7 @@ class PublicDisplayController extends Controller
         }
 
         return response()->json([
-            'session' => $session->only(['id', 'name', 'status']),
+            'session' => $session->only(['id', 'name', 'status', 'format']),
             'tenant' => $session->tenant->only(['name', 'slug']),
             'ongoing_matches' => $matches->where('status', 'ongoing')->values(),
             'queued_matches' => $matches->where('status', 'queued')->values(),

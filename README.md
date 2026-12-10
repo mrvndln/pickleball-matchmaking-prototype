@@ -47,7 +47,7 @@ php artisan test
 - Club owners can request an available plan from the workspace subscription page. Requests remain pending until an administrator confirms payment; pending, expired, and suspended workspaces cannot access club operations.
 - Platform admins can review confirmed payments in transaction history, filter reports by date, club status, plan, or search term, and export the filtered ledger as CSV. Payment confirmations preserve the club, plan, amount, method, reference, and subscription-period details.
 - Create the initial platform administrator with `cd backend && php artisan platform:make-admin`; the command prompts for credentials without putting the password in shell history.
-- Tenant-scoped routes manage play sessions, players, randomized opening matches, bracket advancement, match start, score correction, and manual completion.
+- Tenant-scoped routes manage play sessions, players, randomized opening matches, bracket advancement, match start, score correction, and manual completion. Matchmaking offers a tournament format (the existing winner/loser brackets) and non-tournament open play, which reshuffles available players into new teams each generation while keeping queued and ongoing players assigned.
 - `POST /api/v1/tenants/{tenant}/sessions/{session}/restart` atomically completes an active session and creates the next one.
 - `GET /api/v1/public/sessions/{publicToken}` provides a read-only live display without operator controls.
 - Score changes are recorded in an audit table. Tenant IDs are checked against membership, and session/match relations include database-level tenant constraints.

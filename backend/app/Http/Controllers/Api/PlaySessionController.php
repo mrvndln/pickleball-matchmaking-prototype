@@ -43,12 +43,16 @@ class PlaySessionController extends Controller
         $data = $request->validate([
             'name' => ['sometimes', 'required', 'string', 'max:120'],
             'status' => ['sometimes', 'required', 'in:active,completed'],
+            'format' => ['sometimes', 'required', 'in:tournament,open_play'],
         ]);
 
         return DB::transaction(function () use ($request, $session, $data) {
             $playSession = $this->sessionQuery($request)->lockForUpdate()->findOrFail($session);
             if ($playSession->status === 'completed' && ($data['status'] ?? null) === 'active') {
                 return response()->json(['message' => 'Completed sessions cannot be reopened.'], 409);
+            }
+            if (isset($data['format']) && $data['format'] !== $playSession->format && $playSession->matches()->exists()) {
+                return response()->json(['message' => 'The session format cannot be changed after matches have been generated.'], 409);
             }
 
             if (($data['status'] ?? null) === 'completed') {
@@ -82,6 +86,7 @@ class PlaySessionController extends Controller
             $next = $tenantModel->playSessions()->create([
                 'name' => $data['name'] ?? 'Open Play',
                 'status' => 'active',
+                'format' => $current->format,
                 'public_token' => Str::uuid(),
                 'started_at' => now(),
             ]);

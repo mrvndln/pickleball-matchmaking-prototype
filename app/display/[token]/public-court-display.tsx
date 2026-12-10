@@ -18,7 +18,7 @@ type PublicMatch = {
   completed_at: string | null;
 };
 type DisplayData = {
-  session: { id: number; name: string; status: "active" | "completed" };
+  session: { id: number; name: string; status: "active" | "completed"; format: "tournament" | "open_play" };
   tenant: { name: string; slug: string };
   ongoing_matches: PublicMatch[];
   queued_matches: PublicMatch[];
@@ -72,7 +72,7 @@ export default function PublicCourtDisplay({ token }: { token: string }) {
   return <main className="public-display-shell">
     <section className="live-board">
       <header className="live-header">
-        <div><div className="live-eyebrow">{data.tenant.name}</div><h2>COURT FLOW <span>●</span></h2><p>{data.session.name} · {data.session.status === "completed" ? "Session results" : "Live court display"}</p></div>
+        <div><div className="live-eyebrow">{data.tenant.name}</div><h2>COURT FLOW <span>●</span></h2><p>{data.session.name} · {data.session.format === "tournament" ? "Tournament" : "Open Play"} · {data.session.status === "completed" ? "Session results" : "Live court display"}</p></div>
         <span className={`live-badge${data.session.status === "completed" ? " closed" : ""}`}>{data.session.status === "completed" ? "SESSION CLOSED" : "● LIVE"}</span>
       </header>
       <div className="live-columns">

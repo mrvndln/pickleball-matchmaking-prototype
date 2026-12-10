@@ -39,6 +39,7 @@ type SessionRecord = {
   id: number;
   name: string;
   status: "active" | "completed";
+  format: "tournament" | "open_play";
   public_token: string;
   completed_at: string | null;
 };
@@ -114,6 +115,8 @@ export default function Home() {
   const [sessions, setSessions] = useState<SessionRecord[]>([]);
   const [sessionId, setSessionId] = useState<number | null>(null);
   const [sessionName, setSessionName] = useState("Open Play");
+  const [sessionFormat, setSessionFormat] = useState<SessionRecord["format"]>("tournament");
+  const [formatSaving, setFormatSaving] = useState(false);
   const [publicToken, setPublicToken] = useState("");
   const [workspaceLoading, setWorkspaceLoading] = useState(true);
   const [authError, setAuthError] = useState("");
@@ -132,6 +135,7 @@ export default function Home() {
   const refreshWorkspace = useCallback(async (activeTenantId: number, activeSessionId: number) => {
     const data = await apiRequest<{
       name: string;
+      format: SessionRecord["format"];
       public_token: string;
       bracket_state: { waiting_winner_teams?: number[][]; waiting_loser_teams?: number[][] } | null;
       players: PlayerRecord[];
@@ -164,6 +168,7 @@ export default function Home() {
     setPlayerRecords(data.players);
     setMatches(mappedMatches);
     setSessionName(data.name);
+    setSessionFormat(data.format);
     setPublicToken(data.public_token);
     setRound(mappedMatches.reduce((latest, match) => Math.max(latest, match.round), 0));
     setWaitingWinnerTeams((data.bracket_state?.waiting_winner_teams ?? []).map(toTeam));
@@ -475,8 +480,25 @@ export default function Home() {
     }
   }
 
-  async function generateInitial() {
-    if (round > 0) return flash("The opening round has started. Use the winner and loser queues for later rounds.");
+  async function updateSessionFormat(format: SessionRecord["format"]) {
+    if (tenantId === null || sessionId === null) return flash("Choose an active workspace first.");
+    setFormatSaving(true);
+    try {
+      const session = await apiRequest<SessionRecord>(`tenants/${tenantId}/sessions/${sessionId}`, {
+        method: "PATCH",
+        body: JSON.stringify({ format }),
+      });
+      setSessionFormat(session.format);
+      flash(format === "tournament" ? "Tournament format selected." : "Open-play format selected.");
+    } catch (error) {
+      flash(error instanceof Error ? error.message : "Could not update the session format.");
+    } finally {
+      setFormatSaving(false);
+    }
+  }
+
+  async function generateMatches() {
+    if (sessionFormat === "tournament" && round > 0) return flash("The opening round has started. Use the winner and loser queues for later rounds.");
     if (availablePlayers.length < 4) return flash("At least four available players are required.");
     if (tenantId === null || sessionId === null) return flash("Choose an active workspace first.");
     try {
@@ -485,7 +507,9 @@ export default function Home() {
         { method: "POST" },
       );
       await refreshWorkspace(tenantId, sessionId);
-      flash(`${result.matches.length} random opening match(es) generated. ${result.waiting_player_ids.length} player(s) waiting.`);
+      flash(sessionFormat === "open_play"
+        ? `${result.matches.length} random open-play match(es) generated. ${result.waiting_player_ids.length} player(s) waiting.`
+        : `${result.matches.length} tournament opening match(es) generated. ${result.waiting_player_ids.length} player(s) waiting.`);
     } catch (error) {
       flash(error instanceof Error ? error.message : "Could not generate matches.");
     }
@@ -570,7 +594,7 @@ export default function Home() {
       } : tenant))} />}
     </>;
     if (page === "overview") return <>
-      {heading(`${sessionName.toUpperCase()} · SESSION OVERVIEW`, "Good game starts here.", "Manage players, create matches, and keep every court moving.", <button className="button button-primary" onClick={generateInitial} disabled={round > 0}>＋ {round ? "Opening round generated" : "Generate matches"}</button>)}
+      {heading(`${sessionName.toUpperCase()} · SESSION OVERVIEW`, "Good game starts here.", "Manage players, create matches, and keep every court moving.", <button className="button button-primary" onClick={generateMatches} disabled={sessionFormat === "tournament" ? round > 0 : availablePlayers.length < 4}>＋ {sessionFormat === "tournament" && round > 0 ? "Opening round generated" : "Generate matches"}</button>)}
       <div className="stats-grid">
         {stat("REGISTERED PLAYERS", players.length, "Players in this session", "♙")}
         {stat("ACTIVE MATCHES", ongoingMatches.length, "Currently on court", "▣")}
@@ -610,10 +634,14 @@ export default function Home() {
     </>;
 
     if (page === "matchmaking") return <>
-      {heading("MATCH GENERATION", "Random opening round", "Start with randomized doubles matchups, then continue through the winner and loser brackets.")}
-      <div className="notice">The opening round randomly assigns available players. In the winner bracket, winners advance and losing teams drop to the loser bracket. In the loser bracket, winners advance and losing teams are eliminated. Doubles partners stay together; unpaired teams receive byes.</div>
+      {heading("MATCH GENERATION", sessionFormat === "tournament" ? "Tournament matchups" : "Open-play matchups", sessionFormat === "tournament"
+        ? "Start with randomized doubles matchups, then continue through the winner and loser brackets."
+        : "Randomly reshuffle available players into new doubles teams as courts become free.")}
+      <div className="notice">{sessionFormat === "tournament"
+        ? "The opening round randomly assigns available players. Winners advance in the winner bracket; losing teams drop to the loser bracket. Loser-bracket losses are eliminated. Doubles partners stay together, and unpaired teams receive byes."
+        : "Each generation randomly reassigns available players into new teams. Players in queued or ongoing matches stay assigned; players who finish can be paired with different partners in the next generation. Players not in a full group of four wait for the next generation."}</div>
       <div className="dashboard-columns">
-        <section className="panel"><div className="panel-heading"><h3>Match generation setup</h3><span>{round ? `ROUND ${round} · ${roundComplete ? "COMPLETE" : "IN PROGRESS"}` : "ROUND 1"}</span></div><div className="large-number">{availablePlayers.length}</div><p className="muted">Players available for new matches</p><div className="setting-row"><span>Session format</span><strong>Doubles · 2 vs. 2</strong></div><div className="setting-row"><span>Assignment method</span><strong>{round ? "Winner / loser bracket" : "Random shuffle"}</strong></div><button className="button button-primary full-button" onClick={generateInitial} disabled={round > 0}>⤨ {round ? "Opening round generated" : "Generate random matchups"}</button></section>
+        <section className="panel"><div className="panel-heading"><h3>Match generation setup</h3><span>{sessionFormat === "tournament" && round > 0 ? `ROUND ${round} · ${roundComplete ? "COMPLETE" : "IN PROGRESS"}` : sessionFormat === "open_play" && round > 0 ? `GENERATION ${round}` : "ROUND 1"}</span></div><div className="large-number">{availablePlayers.length}</div><p className="muted">Players available for new matches</p><div className="field section-gap"><label htmlFor="session-format">SESSION FORMAT</label><select id="session-format" value={sessionFormat} disabled={round > 0 || formatSaving} onChange={(event) => { const format = event.target.value; if (format === "tournament" || format === "open_play") void updateSessionFormat(format); }}><option value="tournament">Tournament · winner/loser brackets</option><option value="open_play">Non-tournament · random teams</option></select></div><div className="setting-row"><span>Assignment method</span><strong>{sessionFormat === "tournament" && round ? "Winner / loser bracket" : sessionFormat === "open_play" ? "Random teams each generation" : "Random shuffle"}</strong></div><button className="button button-primary full-button" onClick={generateMatches} disabled={formatSaving || (sessionFormat === "tournament" ? round > 0 : availablePlayers.length < 4)}>⤨ {sessionFormat === "tournament" && round > 0 ? "Opening round generated" : sessionFormat === "open_play" ? "Generate random teams" : "Generate opening round"}</button></section>
         <section className="panel"><div className="panel-heading"><h3>Generation summary</h3></div><InfoRow icon="♙" title={`${availablePlayers.length} available players`} detail="Eligible for new matches" /><InfoRow icon="▤" title={`${Math.floor(availablePlayers.length / 4)} possible matches`} detail="Based on groups of four" /><InfoRow icon="◷" title={`${availablePlayers.length % 4} waiting players`} detail="Remaining after full assignments" /></section>
       </div>
       <section className="panel section-gap"><div className="panel-heading"><h3>Current matchups</h3><span>{activeMatches.length} active</span></div>{activeMatches.length ? activeMatches.map(matchCard) : <Empty>No matchups generated yet.</Empty>}</section>
@@ -624,6 +652,12 @@ export default function Home() {
       <div className="notice">Use +1 to add a point or −1 to correct a scoring mistake. Games do not end automatically; select End game when play is finished. A winner must have a higher score. There is no game timer.</div>
       <div className="stats-grid">{stat("ONGOING", ongoingMatches.length, "Currently playing", "▣")}{stat("QUEUED", queuedMatches.length, "Waiting to start", "◷")}{stat("COMPLETED", completedMatches.length, "Finished matches", "✓")}{stat("AVAILABLE PLAYERS", availablePlayers.length, "Not assigned", "♙")}</div>
       <section className="panel"><div className="panel-heading"><h3>Match board</h3><span>{matches.length} total matches</span></div>{matches.length ? matches.map(matchCard) : <Empty>No games yet. Generate matches to populate the board.</Empty>}</section>
+    </>;
+
+    if (page === "queues" && sessionFormat === "open_play") return <>
+      {heading("OPEN PLAY", "Random team rotation", "Open-play sessions do not use winner or loser brackets.")}
+      <div className="notice">Generate the next random teams from Matchmaking whenever at least four players are available. Finished players return to the pool and can be paired with different partners.</div>
+      <button className="button button-primary" onClick={() => setPage("matchmaking")}>⤨ Go to Matchmaking</button>
     </>;
 
     if (page === "queues") return <>
@@ -647,7 +681,7 @@ export default function Home() {
 
     return <>{heading("PUBLIC DISPLAY", "Live court display", "A presentation-ready view for a TV, monitor, or public screen.", <button className="button button-primary" onClick={() => document.getElementById("live-board")?.requestFullscreen?.()}>⛶ Fullscreen</button>)}
       <section className="live-board" id="live-board">
-        <div className="live-header"><div><div className="live-eyebrow">LIVE SESSION</div><h2>COURT FLOW <span>●</span></h2><p>{sessionName} · Doubles Open Play</p></div><span className="live-badge">● LIVE</span></div>
+        <div className="live-header"><div><div className="live-eyebrow">LIVE SESSION</div><h2>COURT FLOW <span>●</span></h2><p>{sessionName} · Doubles · {sessionFormat === "tournament" ? "Tournament" : "Open Play"}</p></div><span className="live-badge">● LIVE</span></div>
         <div className="live-columns">
           <div className="live-box"><h3>NOW PLAYING</h3>{ongoingMatches.length ? ongoingMatches.map((m) => <div className="live-match" key={m.id}><small>MATCH {m.displayNumber} · ROUND {m.round}</small><strong>{m.a.join(" + ")}</strong><span>VS</span><strong>{m.b.join(" + ")}</strong><strong className="live-score">{m.scoreA} — {m.scoreB}</strong>{m.startedAt !== undefined && <strong className="live-elapsed">PLAYING FOR · {formatElapsedTime(m.startedAt, now)}</strong>}</div>) : <p className="live-empty">No ongoing matches. Check back shortly.</p>}</div>
           <div className="live-box"><h3>UP NEXT</h3>{queuedMatches.length ? queuedMatches.map((m) => <div className="live-match" key={m.id}><small>MATCH {m.displayNumber} · ROUND {m.round}</small><strong>{m.a.join(" + ")}</strong><span>VS</span><strong>{m.b.join(" + ")}</strong><strong className="live-score">0 — 0</strong></div>) : <p className="live-empty">No upcoming matches in queue.</p>}</div>
@@ -672,7 +706,7 @@ export default function Home() {
       <section className="panel section-gap"><div className="panel-heading"><h3>Public court display</h3><span>Shareable read-only view</span></div><p className="muted">Open the live display on a TV or share it with spectators. It refreshes automatically from the server.</p>{publicToken && <a className="button button-light button-small display-link" href={`/display/${publicToken}`} target="_blank" rel="noreferrer">Open public display ↗</a>}</section>
     </>;
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [page, players, matches, round, newPlayer, search, notice, now, sessionName, publicToken, tenantId, sessionId, tenants]);
+  }, [page, players, matches, round, newPlayer, search, notice, now, sessionName, sessionFormat, formatSaving, publicToken, tenantId, sessionId, tenants]);
 
   if (authStatus === "checking" || (authStatus === "ready" && workspaceLoading)) {
     return <main className="auth-page"><section className="auth-card"><div className="brand-mark">P</div><h1>Loading Court Flow</h1><p className="muted">Connecting to your workspace…</p></section></main>;
