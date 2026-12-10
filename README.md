@@ -1,56 +1,81 @@
-# Court Flow — Pickleball Matchmaking Prototype
+# Court Flow — Pickleball Matchmaking System
 
-A client-presentation-ready Next.js prototype for a pickleball doubles matchmaking and queue management system.
+A Next.js frontend and Laravel API for tenant-based pickleball club and organizer workspaces.
 
-## Requirements
+## Stack
 
-- Node.js 20.9 or later
-- npm
+- Frontend: Next.js 16 and React 19
+- API: Laravel 12, PHP 8.2+
+- Database: MySQL 8+
+- Authentication: Laravel Sanctum bearer tokens
+- Tenant isolation: tenant membership checks and tenant-scoped database relationships
 
 ## Run locally
+
+Create a MySQL database named `court_flow`, then configure the API:
+
+```bash
+cd backend
+cp .env.example .env
+composer install
+php artisan key:generate
+php artisan migrate
+php artisan serve --host=127.0.0.1 --port=8000
+```
+
+In another terminal, run the Next.js app:
 
 ```bash
 npm install
 npm run dev
 ```
 
-Open http://localhost:3000.
+The API is available at http://127.0.0.1:8000/api/v1 and the frontend at http://localhost:3000. Configure `FRONTEND_URL` in `backend/.env` to the frontend origin. The Next.js server proxies authenticated API requests and keeps the Sanctum token in an HTTP-only cookie; set `LARAVEL_API_URL` to the API host.
 
-## Included prototype modules
+For automated API tests, SQLite in-memory is used:
 
-- Overview dashboard and session metrics
-- Player registration, search, and removal
-- Randomized 2v2 opening round followed by a double-elimination bracket
-- Doubles partners stay together; winner-bracket losses drop to the loser bracket, where a second loss eliminates the team
-- Winner-bracket and loser-bracket champions meet in a grand final, with a reset final if the loser-bracket champion wins
-- Game status management (Queued, Ongoing, Completed)
-- Point-by-point scorekeeping with manual game completion and score correction controls
-- End-game winner is determined by the higher score; tied scores must be resolved before ending
-- Elapsed play-time starts only when an operator starts a match and is shown on the live court screen
-- Winner and loser queue grouping and next-round generation
-- Match history
-- Public live court display with fullscreen support and last result shown until the next game starts
+```bash
+cd backend
+php artisan test
+```
 
-Standard pickleball games are typically played to 11 points and must be won by 2; this prototype leaves game completion to the operator. Official rules do not prescribe a fixed number of minutes per game. See the [USA Pickleball rules](https://usapickleball.org/rules/) and [how-to-play guide](https://usapickleball.org/what-is-pickleball/how-to-play/).
+## Backend API
 
-## Deploy to Vercel
+- `POST /api/v1/login`, `POST /api/v1/logout`, and `GET /api/v1/me` manage eight-hour Sanctum API tokens.
+- `GET /api/v1/tenants` lists workspaces for the signed-in user. Public account registration and self-service workspace creation are disabled.
+- Platform administrators use `/admin` to provision club owner accounts, manage PHP-priced daily, weekly, monthly, yearly, or custom subscription plans, grant the default seven-day trial, and confirm manual payments before activating access.
+- Club owners can request an available plan from the workspace subscription page. Requests remain pending until an administrator confirms payment; pending, expired, and suspended workspaces cannot access club operations.
+- Platform admins can review confirmed payments in transaction history, filter reports by date, club status, plan, or search term, and export the filtered ledger as CSV. Payment confirmations preserve the club, plan, amount, method, reference, and subscription-period details.
+- Create the initial platform administrator with `cd backend && php artisan platform:make-admin`; the command prompts for credentials without putting the password in shell history.
+- Tenant-scoped routes manage play sessions, players, randomized opening matches, bracket advancement, match start, score correction, and manual completion.
+- `POST /api/v1/tenants/{tenant}/sessions/{session}/restart` atomically completes an active session and creates the next one.
+- `GET /api/v1/public/sessions/{publicToken}` provides a read-only live display without operator controls.
+- Score changes are recorded in an audit table. Tenant IDs are checked against membership, and session/match relations include database-level tenant constraints.
 
-1. Create a GitHub repository and push this project.
-2. Sign in to Vercel using your GitHub account.
-3. Select **Add New → Project** and import the repository.
-4. Keep the default Next.js build settings.
-5. Select **Deploy**.
-6. Share the generated `*.vercel.app` URL with your client.
+Standard pickleball games are typically played to 11 points and must be won by 2; the operator manually ends games in this app. Official rules do not prescribe a fixed number of minutes per game. See the [USA Pickleball rules](https://usapickleball.org/rules/) and [how-to-play guide](https://usapickleball.org/what-is-pickleball/how-to-play/).
 
-## Prototype limitations
+## Deployment status
 
-This is a frontend-only demonstration. Data is stored in React state and resets when the page is refreshed. It does not yet include a backend, database, login, real-time multi-device updates, court configuration, or production-grade matchmaking rules. These should be implemented and tested before operational use.
+Staging uses Vercel for the Next.js frontend and Railway for the Laravel API and a separate MySQL database.
 
-## Suggested next development phase
+### Prepare staging
 
-- Laravel API and MySQL persistence
-- Admin/operator authentication and roles
-- Configurable session and court management
-- Agreed winner/loser queue algorithm, including carry-over and waiting rules
-- Real-time live display updates (WebSockets or polling)
-- Audit trail and authorized result corrections
+1. Push the repository to GitHub and create a Vercel project using the repository root as the project root. Set the `staging` branch as the staging branch and assign it a stable staging URL.
+2. Create a Railway project from the same repository and configure the Laravel service root directory as `/backend`. The service uses [backend/railway.json](./backend/railway.json) for its build, start, and health-check settings.
+3. Add a Railway MySQL service for staging only. Map its connection values to the Laravel variables `DB_CONNECTION=mysql`, `DB_HOST`, `DB_PORT`, `DB_DATABASE`, `DB_USERNAME`, and `DB_PASSWORD`.
+4. Configure the Laravel service variables:
+   - `APP_ENV=production`
+   - `APP_DEBUG=false`
+   - `APP_KEY` generated for this staging environment with `php artisan key:generate --show`
+   - `APP_URL` set to the Railway API's public HTTPS URL
+   - `FRONTEND_URL` set to the stable Vercel staging origin
+   - `LOG_LEVEL=info`
+5. In Vercel's **Preview** environment variables, set `LARAVEL_API_URL` to the Railway API's public origin (scheme and host only, without `/api/v1`). This Next.js route proxies API calls and keeps the Sanctum token in an HTTP-only cookie.
+6. Deploy the API, then run `php artisan migrate --force` once against the staging database using the Railway service shell or CLI. Create a staging platform administrator with `php artisan platform:make-admin`; use staging-only credentials.
+7. Deploy the `staging` branch to Vercel and verify login, club provisioning, subscription payment recording, match progression, session closing, and the public display.
+
+Keep staging credentials, `APP_KEY`, and database credentials in the providers' environment-variable settings; never commit them. Do not copy production data into staging. The Railway start command uses Laravel's built-in server and is intended for staging; switch to a production web server/runtime before treating this setup as production-ready.
+
+## Product scope
+
+The core dashboard now reads and writes session, player, match, bracket, and score data through the tenant-scoped API. The public display uses a non-guessable session token and refreshes automatically. Tenant invitations and fine-grained role permissions, automated billing/payment collection, real-time WebSocket updates, and production deployment remain future work. Subscription requests and payment confirmation are manual; the platform administrator controls plan pricing and activation.
