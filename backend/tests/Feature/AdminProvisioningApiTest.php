@@ -14,6 +14,13 @@ class AdminProvisioningApiTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_unauthenticated_api_requests_return_json_without_a_login_route(): void
+    {
+        $this->get('/api/v1/me')
+            ->assertUnauthorized()
+            ->assertJsonPath('message', 'Unauthenticated.');
+    }
+
     public function test_platform_admin_creates_a_club_with_a_seven_day_trial(): void
     {
         $headers = $this->platformAdminHeaders();
