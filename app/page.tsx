@@ -39,7 +39,7 @@ type SessionRecord = {
   id: number;
   name: string;
   status: "active" | "completed";
-  format: "tournament" | "open_play";
+  format?: "tournament" | "open_play";
   public_token: string;
   completed_at: string | null;
 };
@@ -116,6 +116,7 @@ export default function Home() {
   const [sessionId, setSessionId] = useState<number | null>(null);
   const [sessionName, setSessionName] = useState("Open Play");
   const [sessionFormat, setSessionFormat] = useState<SessionRecord["format"]>("tournament");
+  const [sessionFormatAvailable, setSessionFormatAvailable] = useState(true);
   const [formatSaving, setFormatSaving] = useState(false);
   const [publicToken, setPublicToken] = useState("");
   const [workspaceLoading, setWorkspaceLoading] = useState(true);
@@ -135,7 +136,7 @@ export default function Home() {
   const refreshWorkspace = useCallback(async (activeTenantId: number, activeSessionId: number) => {
     const data = await apiRequest<{
       name: string;
-      format: SessionRecord["format"];
+      format?: SessionRecord["format"];
       public_token: string;
       bracket_state: { waiting_winner_teams?: number[][]; waiting_loser_teams?: number[][] } | null;
       players: PlayerRecord[];
@@ -168,7 +169,9 @@ export default function Home() {
     setPlayerRecords(data.players);
     setMatches(mappedMatches);
     setSessionName(data.name);
-    setSessionFormat(data.format);
+    const formatAvailable = data.format === "tournament" || data.format === "open_play";
+    setSessionFormatAvailable(formatAvailable);
+    setSessionFormat(data.format === "open_play" ? "open_play" : "tournament");
     setPublicToken(data.public_token);
     setRound(mappedMatches.reduce((latest, match) => Math.max(latest, match.round), 0));
     setWaitingWinnerTeams((data.bracket_state?.waiting_winner_teams ?? []).map(toTeam));
@@ -488,7 +491,8 @@ export default function Home() {
         method: "PATCH",
         body: JSON.stringify({ format }),
       });
-      setSessionFormat(session.format);
+      setSessionFormatAvailable(session.format === "tournament" || session.format === "open_play");
+      setSessionFormat(session.format === "open_play" ? "open_play" : "tournament");
       flash(format === "tournament" ? "Tournament format selected." : "Open-play format selected.");
     } catch (error) {
       flash(error instanceof Error ? error.message : "Could not update the session format.");
@@ -637,11 +641,12 @@ export default function Home() {
       {heading("MATCH GENERATION", sessionFormat === "tournament" ? "Tournament matchups" : "Open-play matchups", sessionFormat === "tournament"
         ? "Start with randomized doubles matchups, then continue through the winner and loser brackets."
         : "Randomly reshuffle available players into new doubles teams as courts become free.")}
+      {!sessionFormatAvailable && <div className="notice">The API has not returned a session format. Run <code>php artisan migrate --force</code> in the Railway backend, then reload. This session is shown as Tournament until its format is available.</div>}
       <div className="notice">{sessionFormat === "tournament"
         ? "The opening round randomly assigns available players. Winners advance in the winner bracket; losing teams drop to the loser bracket. Loser-bracket losses are eliminated. Doubles partners stay together, and unpaired teams receive byes."
         : "Each generation randomly reassigns available players into new teams. Players in queued or ongoing matches stay assigned; players who finish can be paired with different partners in the next generation. Players not in a full group of four wait for the next generation."}</div>
       <div className="dashboard-columns">
-        <section className="panel"><div className="panel-heading"><h3>Match generation setup</h3><span>{sessionFormat === "tournament" && round > 0 ? `ROUND ${round} · ${roundComplete ? "COMPLETE" : "IN PROGRESS"}` : sessionFormat === "open_play" && round > 0 ? `GENERATION ${round}` : "ROUND 1"}</span></div><div className="large-number">{availablePlayers.length}</div><p className="muted">Players available for new matches</p><div className="field section-gap"><label htmlFor="session-format">SESSION FORMAT</label><select id="session-format" value={sessionFormat} disabled={round > 0 || formatSaving} onChange={(event) => { const format = event.target.value; if (format === "tournament" || format === "open_play") void updateSessionFormat(format); }}><option value="tournament">Tournament · winner/loser brackets</option><option value="open_play">Non-tournament · random teams</option></select></div><div className="setting-row"><span>Assignment method</span><strong>{sessionFormat === "tournament" && round ? "Winner / loser bracket" : sessionFormat === "open_play" ? "Random teams each generation" : "Random shuffle"}</strong></div><button className="button button-primary full-button" onClick={generateMatches} disabled={formatSaving || (sessionFormat === "tournament" ? round > 0 : availablePlayers.length < 4)}>⤨ {sessionFormat === "tournament" && round > 0 ? "Opening round generated" : sessionFormat === "open_play" ? "Generate random teams" : "Generate opening round"}</button></section>
+        <section className="panel"><div className="panel-heading"><h3>Match generation setup</h3><span>{sessionFormat === "tournament" && round > 0 ? `ROUND ${round} · ${roundComplete ? "COMPLETE" : "IN PROGRESS"}` : sessionFormat === "open_play" && round > 0 ? `GENERATION ${round}` : "ROUND 1"}</span></div><div className="large-number">{availablePlayers.length}</div><p className="muted">Players available for new matches</p><div className="field section-gap"><label htmlFor="session-format">SESSION FORMAT</label><select id="session-format" value={sessionFormat} disabled={!sessionFormatAvailable || round > 0 || formatSaving} onChange={(event) => { const format = event.target.value; if (format === "tournament" || format === "open_play") void updateSessionFormat(format); }}><option value="tournament">Tournament · winner/loser brackets</option><option value="open_play">Non-tournament · random teams</option></select></div>{sessionFormatAvailable && round > 0 && <p className="muted">Session format is locked after match generation. Start a new session to choose a different format.</p>}<div className="setting-row"><span>Assignment method</span><strong>{sessionFormat === "tournament" && round ? "Winner / loser bracket" : sessionFormat === "open_play" ? "Random teams each generation" : "Random shuffle"}</strong></div><button className="button button-primary full-button" onClick={generateMatches} disabled={!sessionFormatAvailable || formatSaving || (sessionFormat === "tournament" ? round > 0 : availablePlayers.length < 4)}>⤨ {sessionFormat === "tournament" && round > 0 ? "Opening round generated" : sessionFormat === "open_play" ? "Generate random teams" : "Generate opening round"}</button></section>
         <section className="panel"><div className="panel-heading"><h3>Generation summary</h3></div><InfoRow icon="♙" title={`${availablePlayers.length} available players`} detail="Eligible for new matches" /><InfoRow icon="▤" title={`${Math.floor(availablePlayers.length / 4)} possible matches`} detail="Based on groups of four" /><InfoRow icon="◷" title={`${availablePlayers.length % 4} waiting players`} detail="Remaining after full assignments" /></section>
       </div>
       <section className="panel section-gap"><div className="panel-heading"><h3>Current matchups</h3><span>{activeMatches.length} active</span></div>{activeMatches.length ? activeMatches.map(matchCard) : <Empty>No matchups generated yet.</Empty>}</section>
