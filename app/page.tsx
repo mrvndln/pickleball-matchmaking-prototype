@@ -502,7 +502,7 @@ export default function Home() {
   }
 
   async function generateMatches() {
-    if (sessionFormat === "tournament" && round > 0) return flash("The opening round has started. Use the winner and loser queues for later rounds.");
+    if (round > 0) return flash("The opening round has started. Use the winner and loser queues for later rounds.");
     if (availablePlayers.length < 4) return flash("At least four available players are required.");
     if (tenantId === null || sessionId === null) return flash("Choose an active workspace first.");
     try {
@@ -511,9 +511,7 @@ export default function Home() {
         { method: "POST" },
       );
       await refreshWorkspace(tenantId, sessionId);
-      flash(sessionFormat === "open_play"
-        ? `${result.matches.length} random open-play match(es) generated. ${result.waiting_player_ids.length} player(s) waiting.`
-        : `${result.matches.length} tournament opening match(es) generated. ${result.waiting_player_ids.length} player(s) waiting.`);
+      flash(`${result.matches.length} random opening match(es) generated. ${result.waiting_player_ids.length} player(s) waiting.`);
     } catch (error) {
       flash(error instanceof Error ? error.message : "Could not generate matches.");
     }
@@ -598,7 +596,7 @@ export default function Home() {
       } : tenant))} />}
     </>;
     if (page === "overview") return <>
-      {heading(`${sessionName.toUpperCase()} · SESSION OVERVIEW`, "Good game starts here.", "Manage players, create matches, and keep every court moving.", <button className="button button-primary" onClick={generateMatches} disabled={sessionFormat === "tournament" ? round > 0 : availablePlayers.length < 4}>＋ {sessionFormat === "tournament" && round > 0 ? "Opening round generated" : "Generate matches"}</button>)}
+      {heading(`${sessionName.toUpperCase()} · SESSION OVERVIEW`, "Good game starts here.", "Manage players, create matches, and keep every court moving.", <button className="button button-primary" onClick={generateMatches} disabled={round > 0 || availablePlayers.length < 4}>＋ {round > 0 ? "Opening round generated" : "Generate matches"}</button>)}
       <div className="stats-grid">
         {stat("REGISTERED PLAYERS", players.length, "Players in this session", "♙")}
         {stat("ACTIVE MATCHES", ongoingMatches.length, "Currently on court", "▣")}
@@ -640,14 +638,14 @@ export default function Home() {
     if (page === "matchmaking") return <>
       {heading("MATCH GENERATION", sessionFormat === "tournament" ? "Tournament matchups" : "Open-play matchups", sessionFormat === "tournament"
         ? "Start with randomized doubles matchups, then continue through the winner and loser brackets."
-        : "Randomly reshuffle available players into new doubles teams as courts become free.")}
+        : "Start with random doubles teams, then play through winner and loser brackets to crown a champion.")}
       {!sessionFormatAvailable && <div className="notice">The API has not returned a session format. Run <code>php artisan migrate --force</code> in the Railway backend, then reload. This session is shown as Tournament until its format is available.</div>}
       <div className="notice">{sessionFormat === "tournament"
         ? "The opening round randomly assigns available players. Winners advance in the winner bracket; losing teams drop to the loser bracket. Loser-bracket losses are eliminated. Doubles partners stay together, and unpaired teams receive byes."
-        : "Each generation randomly reassigns available players into new teams. Players in queued or ongoing matches stay assigned; players who finish can be paired with different partners in the next generation. Players not in a full group of four wait for the next generation."}</div>
+        : "Open play starts with random doubles teams. After the opening round, winners advance in the winner bracket and losing teams move to the loser bracket. Loser-bracket losses are eliminated; the two bracket champions meet in the grand final, with a reset final if the loser-bracket champion wins."}</div>
       <div className="dashboard-columns">
-        <section className="panel"><div className="panel-heading"><h3>Match generation setup</h3><span>{sessionFormat === "tournament" && round > 0 ? `ROUND ${round} · ${roundComplete ? "COMPLETE" : "IN PROGRESS"}` : sessionFormat === "open_play" && round > 0 ? `GENERATION ${round}` : "ROUND 1"}</span></div><div className="large-number">{availablePlayers.length}</div><p className="muted">Players available for new matches</p><div className="field section-gap"><label htmlFor="session-format">SESSION FORMAT</label><select id="session-format" value={sessionFormat} disabled={!sessionFormatAvailable || round > 0 || formatSaving} onChange={(event) => { const format = event.target.value; if (format === "tournament" || format === "open_play") void updateSessionFormat(format); }}><option value="tournament">Tournament · winner/loser brackets</option><option value="open_play">Non-tournament · random teams</option></select></div>{sessionFormatAvailable && round > 0 && <p className="muted">Session format is locked after match generation. Start a new session to choose a different format.</p>}<div className="setting-row"><span>Assignment method</span><strong>{sessionFormat === "tournament" && round ? "Winner / loser bracket" : sessionFormat === "open_play" ? "Random teams each generation" : "Random shuffle"}</strong></div><button className="button button-primary full-button" onClick={generateMatches} disabled={!sessionFormatAvailable || formatSaving || (sessionFormat === "tournament" ? round > 0 : availablePlayers.length < 4)}>⤨ {sessionFormat === "tournament" && round > 0 ? "Opening round generated" : sessionFormat === "open_play" ? "Generate random teams" : "Generate opening round"}</button></section>
-        <section className="panel"><div className="panel-heading"><h3>Generation summary</h3></div><InfoRow icon="♙" title={`${availablePlayers.length} available players`} detail="Eligible for new matches" /><InfoRow icon="▤" title={`${Math.floor(availablePlayers.length / 4)} possible matches`} detail="Based on groups of four" /><InfoRow icon="◷" title={`${availablePlayers.length % 4} waiting players`} detail="Remaining after full assignments" /></section>
+        <section className="panel"><div className="panel-heading"><h3>Match generation setup</h3><span>{round > 0 ? `ROUND ${round} · ${roundComplete ? "COMPLETE" : "IN PROGRESS"}` : "ROUND 1"}</span></div><div className="large-number">{availablePlayers.length}</div><p className="muted">Players available for new matches</p><div className="field section-gap"><label htmlFor="session-format">SESSION FORMAT</label><select id="session-format" value={sessionFormat} disabled={!sessionFormatAvailable || round > 0 || formatSaving} onChange={(event) => { const format = event.target.value; if (format === "tournament" || format === "open_play") void updateSessionFormat(format); }}><option value="tournament">Tournament · winner/loser brackets</option><option value="open_play">Random open play · winner/loser brackets</option></select></div>{sessionFormatAvailable && round > 0 && <p className="muted">Session format is locked after match generation. Start a new session to choose a different format.</p>}<div className="setting-row"><span>Assignment method</span><strong>{round ? "Winner / loser bracket" : "Random opening draw"}</strong></div><button className="button button-primary full-button" onClick={generateMatches} disabled={!sessionFormatAvailable || formatSaving || round > 0 || availablePlayers.length < 4}>⤨ {round > 0 ? "Opening round generated" : "Generate random opening round"}</button></section>
+        <section className="panel"><div className="panel-heading"><h3>Opening draw summary</h3></div><InfoRow icon="♙" title={`${availablePlayers.length} available players`} detail="Eligible for the opening draw" /><InfoRow icon="▤" title={`${Math.floor(availablePlayers.length / 4)} possible matches`} detail="Based on groups of four" /><InfoRow icon="◷" title={`${availablePlayers.length % 4} waiting players`} detail="Not enough players for another doubles match" /></section>
       </div>
       <section className="panel section-gap"><div className="panel-heading"><h3>Current matchups</h3><span>{activeMatches.length} active</span></div>{activeMatches.length ? activeMatches.map(matchCard) : <Empty>No matchups generated yet.</Empty>}</section>
     </>;
@@ -659,22 +657,16 @@ export default function Home() {
       <section className="panel"><div className="panel-heading"><h3>Match board</h3><span>{matches.length} total matches</span></div>{matches.length ? matches.map(matchCard) : <Empty>No games yet. Generate matches to populate the board.</Empty>}</section>
     </>;
 
-    if (page === "queues" && sessionFormat === "open_play") return <>
-      {heading("OPEN PLAY", "Random team rotation", "Open-play sessions do not use winner or loser brackets.")}
-      <div className="notice">Generate the next random teams from Matchmaking whenever at least four players are available. Finished players return to the pool and can be paired with different partners.</div>
-      <button className="button button-primary" onClick={() => setPage("matchmaking")}>⤨ Go to Matchmaking</button>
-    </>;
-
     if (page === "queues") return <>
-      {heading("AUTOMATED PLAYER ROTATION", "Winner & loser queues", "Review match outcomes and prepare the next round of doubles matchups.")}
-      {tournamentComplete && championTeam && <div className="notice"><strong>Tournament complete!</strong> Champion: {championTeam[0]} and {championTeam[1]}.</div>}
-      {activeResetFinalMatch && !tournamentComplete && <div className="notice">The loser-bracket champion won the grand final. Play the reset final to decide the tournament champion.</div>}
+      {heading("DOUBLE-ELIMINATION BRACKET", "Winner & loser queues", "Track each team from the random opening draw through the championship final.")}
+      {tournamentComplete && championTeam && <div className="notice"><strong>Champion crowned!</strong> {championTeam[0]} and {championTeam[1]} win {sessionFormat === "open_play" ? "open play" : "the tournament"}.</div>}
+      {activeResetFinalMatch && !tournamentComplete && <div className="notice">The loser-bracket champion won the grand final. Play the reset final to decide the champion.</div>}
       <div className="notice">After the random opening round, winner-bracket teams that lose drop into the loser bracket. Loser-bracket teams that lose are eliminated. Winners advance within their bracket, and unpaired teams receive byes. The two bracket champions meet in the grand final; if the loser-bracket champion wins, a reset final is played.</div>
       <div className="dashboard-columns">
         <section className="panel"><div className="panel-heading"><h3>🏆 Winner queue</h3><span>{winnerQueue.length} players · {winnerTeams.length} teams</span></div>{winnerTeams.length ? winnerTeams.flatMap((team, teamIndex) => team.map((p, playerIndex) => <InfoRow key={`${teamIndex}-${p}`} icon={playerIndex ? "↳" : String(teamIndex + 1)} title={p} detail={waitingWinnerTeams.includes(team) ? "Bye · team carried forward" : `Winner · round ${round}`} />)) : <Empty>Winning teams appear here after round results are recorded.</Empty>}</section>
         <section className="panel"><div className="panel-heading"><h3>↻ Loser queue</h3><span>{loserQueue.length} players · {loserTeams.length} teams</span></div>{loserTeams.length ? loserTeams.flatMap((team, teamIndex) => team.map((p, playerIndex) => <InfoRow key={`${teamIndex}-${p}`} icon={playerIndex ? "↳" : String(teamIndex + 1)} title={p} detail={waitingLoserTeams.includes(team) ? "Bye · team carried forward" : `Loser · round ${round}`} />)) : <Empty>Losing teams appear here after round results are recorded.</Empty>}</section>
       </div>
-      <section className="panel section-gap"><div className="panel-heading"><h3>{grandFinalReady ? "Grand final" : activeResetFinalMatch && !tournamentComplete ? "Grand final reset" : tournamentComplete ? "Tournament complete" : "Next round generation"}</h3><span>{tournamentComplete ? "Champion decided" : roundComplete ? "Current round complete" : "Waiting for results"}</span></div><p className="muted">{grandFinalReady ? "The winner-bracket champion plays the loser-bracket champion. If the loser-bracket champion wins, a reset final will decide the tournament." : activeResetFinalMatch && !tournamentComplete ? "Play the reset final. The winner of this match is the tournament champion." : tournamentComplete ? "The grand final has been completed." : "Winner-bracket winners advance; their opponents drop to the loser bracket. In the loser bracket, winners advance and losers are eliminated. Teams keep their partners, and unpaired teams receive byes."}</p><button className="button button-primary" onClick={advanceQueues} disabled={!canAdvanceQueues}>{grandFinalReady ? "Create grand final →" : "Generate next bracket round →"}</button>{roundComplete && !canAdvanceQueues && !tournamentComplete && !activeResetFinalMatch && <p className="muted">No further matches can be formed from these queues.</p>}</section>
+      <section className="panel section-gap"><div className="panel-heading"><h3>{grandFinalReady ? "Grand final" : activeResetFinalMatch && !tournamentComplete ? "Grand final reset" : tournamentComplete ? "Champion crowned" : "Next bracket round"}</h3><span>{tournamentComplete ? "Champion decided" : roundComplete ? "Current round complete" : "Waiting for results"}</span></div><p className="muted">{grandFinalReady ? "The winner-bracket champion plays the loser-bracket champion. If the loser-bracket champion wins, a reset final will decide the champion." : activeResetFinalMatch && !tournamentComplete ? "Play the reset final. Its winner is the champion." : tournamentComplete ? "The final has been completed." : "Winner-bracket winners advance; their opponents drop to the loser bracket. In the loser bracket, winners advance and losers are eliminated. Teams keep their partners, and unpaired teams receive byes."}</p><button className="button button-primary" onClick={advanceQueues} disabled={!canAdvanceQueues}>{grandFinalReady ? "Create grand final →" : "Generate next bracket round →"}</button>{roundComplete && !canAdvanceQueues && !tournamentComplete && !activeResetFinalMatch && <p className="muted">No further matches can be formed from these queues.</p>}</section>
     </>;
 
     if (page === "history") return <>

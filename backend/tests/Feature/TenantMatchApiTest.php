@@ -136,52 +136,54 @@ class TenantMatchApiTest extends TestCase
         $this->assertEqualsCanonicalizing(['winner', 'loser'], array_column($advanced, 'bracket'));
     }
 
-    public function test_open_play_generates_fresh_random_matches_for_available_players(): void
+    public function test_open_play_uses_random_opening_draw_and_crowns_a_bracket_champion(): void
     {
         [$headers, $tenantId] = $this->registerOrganizer();
         $session = $this->postJson("/api/v1/tenants/{$tenantId}/sessions", ['name' => 'Open Play'], $headers)
             ->assertCreated()
             ->json();
         $sessionUrl = "/api/v1/tenants/{$tenantId}/sessions/{$session['id']}";
-
         $this->patchJson($sessionUrl, ['format' => 'open_play'], $headers)
             ->assertOk()
             ->assertJsonPath('format', 'open_play');
+
         for ($index = 1; $index <= 8; $index++) {
             $this->postJson("{$sessionUrl}/players", ['name' => "Player {$index}"], $headers)->assertCreated();
         }
 
-        $firstRound = $this->postJson("{$sessionUrl}/matches/generate", [], $headers)
+        $matches = $this->postJson("{$sessionUrl}/matches/generate", [], $headers)
             ->assertCreated()
             ->assertJsonCount(2, 'matches')
             ->json('matches');
-        $this->assertSame([1, 1], array_column($firstRound, 'round'));
-        $this->assertCount(0, array_filter($firstRound, fn (array $match) => ($match['bracket'] ?? null) !== null));
+        $this->assertSame([1, 1], array_column($matches, 'round'));
+        $this->assertCount(0, array_filter($matches, fn (array $match) => ($match['bracket'] ?? null) !== null));
+        $this->postJson("{$sessionUrl}/matches/generate", [], $headers)->assertConflict();
 
-        foreach ($firstRound as $match) {
-            $matchUrl = "{$sessionUrl}/matches/{$match['id']}";
-            $this->postJson("{$matchUrl}/start", [], $headers)->assertOk();
+        while (true) {
+            foreach ($matches as $match) {
+                $matchUrl = "{$sessionUrl}/matches/{$match['id']}";
+                $this->postJson("{$matchUrl}/start", [], $headers)->assertOk();
+                $this->postJson("{$matchUrl}/score", ['team' => 'team_a', 'change' => 1], $headers)->assertOk();
+                $this->postJson("{$matchUrl}/end", [], $headers)->assertOk();
+            }
+            if (in_array($matches[0]['bracket'] ?? null, ['final', 'reset'], true)) {
+                break;
+            }
+            $advanced = $this->postJson("{$sessionUrl}/matches/advance", [], $headers)->assertCreated();
+            $matches = $advanced->json('matches');
+            if ($advanced->json('bracket') === 'final') {
+                $this->assertSame('final', $matches[0]['bracket']);
+            } else {
+                $this->assertNotEmpty($matches);
+                $this->assertContains($matches[0]['bracket'], ['winner', 'loser']);
+            }
         }
-        $this->postJson("{$sessionUrl}/matches/generate", [], $headers)->assertUnprocessable();
-        foreach ($firstRound as $match) {
-            $matchUrl = "{$sessionUrl}/matches/{$match['id']}";
-            $this->postJson("{$matchUrl}/score", ['team' => 'team_a', 'change' => 1], $headers)->assertOk();
-            $this->postJson("{$matchUrl}/end", [], $headers)->assertOk();
-        }
-
-        $secondRound = $this->postJson("{$sessionUrl}/matches/generate", [], $headers)
-            ->assertCreated()
-            ->assertJsonCount(2, 'matches')
-            ->json('matches');
-        $this->assertSame([2, 2], array_column($secondRound, 'round'));
-        $this->assertCount(0, array_filter($secondRound, fn (array $match) => ($match['bracket'] ?? null) !== null));
-        $this->assertDatabaseHas('play_sessions', ['id' => $session['id'], 'format' => 'open_play']);
-        $this->postJson("{$sessionUrl}/matches/advance", [], $headers)->assertConflict();
-        $this->patchJson($sessionUrl, ['format' => 'tournament'], $headers)->assertConflict();
 
         $this->getJson('/api/v1/public/sessions/'.$session['public_token'])
             ->assertOk()
-            ->assertJsonPath('session.format', 'open_play');
+            ->assertJsonPath('tournament_complete', true)
+            ->assertJsonCount(2, 'champion');
+        $this->assertDatabaseHas('play_sessions', ['id' => $session['id'], 'format' => 'open_play']);
     }
 
     public function test_grand_final_loser_requires_a_reset_final(): void

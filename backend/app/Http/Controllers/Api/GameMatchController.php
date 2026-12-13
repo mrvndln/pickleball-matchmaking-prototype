@@ -25,32 +25,19 @@ class GameMatchController extends Controller
             if ($playSession->status !== 'active') {
                 return response()->json(['message' => 'This session is closed.'], 409);
             }
-            if ($playSession->format === 'tournament' && $playSession->matches()->exists()) {
-                return response()->json(['message' => 'The opening round has already been generated.'], 409);
+            if ($playSession->matches()->exists()) {
+                return response()->json(['message' => 'The opening round has already been generated. Continue through the winner and loser brackets.'], 409);
             }
 
             $round = 1;
             $players = $playSession->players();
-            if ($playSession->format === 'open_play') {
-                $busyPlayerIds = $playSession->matches()
-                    ->whereIn('status', ['queued', 'ongoing'])
-                    ->get(['team_a', 'team_b'])
-                    ->flatMap(fn (GameMatch $match) => [...$match->team_a, ...$match->team_b])
-                    ->unique()
-                    ->all();
-                if ($busyPlayerIds) {
-                    $players->whereNotIn('id', $busyPlayerIds);
-                }
-                $round = ((int) $playSession->matches()->max('round')) + 1;
-            }
-
             $playerIds = $players->pluck('id')->all();
             if (count($playerIds) < 4) {
                 return response()->json(['message' => 'At least four players are required.'], 422);
             }
 
-            shuffle($playerIds);
             $created = [];
+            shuffle($playerIds);
             for ($index = 0; $index + 3 < count($playerIds); $index += 4) {
                 $created[] = $playSession->matches()->create([
                     'tenant_id' => $playSession->tenant_id,
@@ -59,10 +46,11 @@ class GameMatchController extends Controller
                     'team_b' => array_slice($playerIds, $index + 2, 2),
                 ]);
             }
+            $waitingPlayerIds = array_slice($playerIds, intdiv(count($playerIds), 4) * 4);
 
             return response()->json([
                 'matches' => $created,
-                'waiting_player_ids' => array_slice($playerIds, intdiv(count($playerIds), 4) * 4),
+                'waiting_player_ids' => $waitingPlayerIds,
             ], 201);
         });
     }
@@ -73,9 +61,6 @@ class GameMatchController extends Controller
             $playSession = $this->sessionQuery($request)->lockForUpdate()->findOrFail($session);
             if ($playSession->status !== 'active') {
                 return response()->json(['message' => 'This session is closed.'], 409);
-            }
-            if ($playSession->format !== 'tournament') {
-                return response()->json(['message' => 'Open-play sessions do not use tournament brackets.'], 409);
             }
             $latestRound = $playSession->matches()->max('round');
             if (! $latestRound) {
