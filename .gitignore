@@ -1,5 +1,6 @@
 node_modules/
 .next/
+.next-mysql-dev/
 /out/
 /build/
 .vercel/
