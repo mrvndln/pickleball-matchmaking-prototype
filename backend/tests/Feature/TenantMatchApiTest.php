@@ -158,6 +158,15 @@ class TenantMatchApiTest extends TestCase
         $this->assertSame([1, 1], array_column($matches, 'round'));
         $this->assertCount(0, array_filter($matches, fn (array $match) => ($match['bracket'] ?? null) !== null));
         $this->postJson("{$sessionUrl}/matches/generate", [], $headers)->assertConflict();
+        $openingPartners = [];
+        foreach ($matches as $openingMatch) {
+            foreach (['team_a', 'team_b'] as $teamKey) {
+                $team = $openingMatch[$teamKey];
+                sort($team, SORT_NUMERIC);
+                $openingPartners[] = implode(':', $team);
+            }
+        }
+        $firstBracketRound = true;
 
         while (true) {
             foreach ($matches as $match) {
@@ -176,6 +185,16 @@ class TenantMatchApiTest extends TestCase
             } else {
                 $this->assertNotEmpty($matches);
                 $this->assertContains($matches[0]['bracket'], ['winner', 'loser']);
+                if ($firstBracketRound) {
+                    foreach ($matches as $match) {
+                        foreach (['team_a', 'team_b'] as $teamKey) {
+                            $team = $match[$teamKey];
+                            sort($team, SORT_NUMERIC);
+                            $this->assertNotContains(implode(':', $team), $openingPartners, 'Open play should rotate partners when a new pairing is possible.');
+                        }
+                    }
+                    $firstBracketRound = false;
+                }
             }
         }
 

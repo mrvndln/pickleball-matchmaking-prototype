@@ -21,11 +21,17 @@ class PlaySessionController extends Controller
     public function store(Request $request): JsonResponse
     {
         $tenant = $request->attributes->get('tenant');
-        $data = $request->validate(['name' => ['required', 'string', 'max:120']]);
+        $data = $request->validate([
+            'name' => ['required', 'string', 'max:120'],
+            'format' => ['sometimes', 'required', 'in:tournament,open_play'],
+            'play_type' => ['sometimes', 'required', 'in:singles,doubles'],
+        ]);
 
         $session = $tenant->playSessions()->create([
             'name' => $data['name'],
             'status' => 'active',
+            'format' => $data['format'] ?? 'tournament',
+            'play_type' => $data['play_type'] ?? 'doubles',
             'public_token' => Str::uuid(),
             'started_at' => now(),
         ]);
@@ -44,6 +50,7 @@ class PlaySessionController extends Controller
             'name' => ['sometimes', 'required', 'string', 'max:120'],
             'status' => ['sometimes', 'required', 'in:active,completed'],
             'format' => ['sometimes', 'required', 'in:tournament,open_play'],
+            'play_type' => ['sometimes', 'required', 'in:singles,doubles'],
         ]);
 
         return DB::transaction(function () use ($request, $session, $data) {
@@ -51,8 +58,10 @@ class PlaySessionController extends Controller
             if ($playSession->status === 'completed' && ($data['status'] ?? null) === 'active') {
                 return response()->json(['message' => 'Completed sessions cannot be reopened.'], 409);
             }
-            if (isset($data['format']) && $data['format'] !== $playSession->format && $playSession->matches()->exists()) {
-                return response()->json(['message' => 'The session format cannot be changed after matches have been generated.'], 409);
+            $settingsChanged = ($data['format'] ?? $playSession->format) !== $playSession->format
+                || ($data['play_type'] ?? $playSession->play_type) !== $playSession->play_type;
+            if ($settingsChanged && $playSession->matches()->exists()) {
+                return response()->json(['message' => 'Session format and game type cannot be changed after matches have been generated.'], 409);
             }
 
             if (($data['status'] ?? null) === 'completed') {
@@ -87,6 +96,7 @@ class PlaySessionController extends Controller
                 'name' => $data['name'] ?? 'Open Play',
                 'status' => 'active',
                 'format' => $current->format,
+                'play_type' => $current->play_type,
                 'public_token' => Str::uuid(),
                 'started_at' => now(),
             ]);
