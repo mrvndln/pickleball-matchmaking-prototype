@@ -18,7 +18,7 @@ type PublicMatch = {
   completed_at: string | null;
 };
 type DisplayData = {
-  session: { id: number; name: string; status: "active" | "completed"; format: "tournament" | "open_play" };
+  session: { id: number; name: string; status: "active" | "completed"; format: "tournament" | "open_play"; play_type?: "singles" | "doubles" };
   tenant: { name: string; slug: string };
   ongoing_matches: PublicMatch[];
   queued_matches: PublicMatch[];
@@ -68,11 +68,12 @@ export default function PublicCourtDisplay({ token }: { token: string }) {
   }, [token]);
 
   if (!data) return <main className="public-display-shell"><section className="live-board"><h1>{error || "Loading live court…"}</h1></section></main>;
+  const sideLabel = data.session.play_type === "singles" ? "Player" : "Team";
 
   return <main className="public-display-shell">
     <section className="live-board">
       <header className="live-header">
-        <div><div className="live-eyebrow">{data.tenant.name}</div><h2>COURT FLOW <span>●</span></h2><p>{data.session.name} · {data.session.format === "tournament" ? "Tournament" : "Open Play"} · {data.session.status === "completed" ? "Session results" : "Live court display"}</p></div>
+        <div><div className="live-eyebrow">{data.tenant.name}</div><h2>COURT FLOW <span>●</span></h2><p>{data.session.name} · {data.session.play_type === "singles" ? "Singles" : "Doubles"} · {data.session.format === "tournament" ? "Tournament" : "Open Play"} · {data.session.status === "completed" ? "Session results" : "Live court display"}</p></div>
         <span className={`live-badge${data.session.status === "completed" ? " closed" : ""}`}>{data.session.status === "completed" ? "SESSION CLOSED" : "● LIVE"}</span>
       </header>
       <div className="live-columns">
@@ -99,9 +100,9 @@ export default function PublicCourtDisplay({ token }: { token: string }) {
       {data.last_result && <div className="live-result">
         <div className="live-result-heading">LAST RESULT · MATCH {data.last_result.match_number}{bracketLabel(data.last_result)}</div>
         <div className="live-result-teams">
-          <div className={data.last_result.winner === "team_a" ? "live-result-winner" : ""}><strong>{data.last_result.team_a.join(" + ")}</strong><span>Team A · {data.last_result.score_a}</span></div>
+          <div className={data.last_result.winner === "team_a" ? "live-result-winner" : ""}><strong>{data.last_result.team_a.join(" + ")}</strong><span>{sideLabel} A · {data.last_result.score_a}</span></div>
           <b>—</b>
-          <div className={data.last_result.winner === "team_b" ? "live-result-winner" : ""}><strong>{data.last_result.team_b.join(" + ")}</strong><span>Team B · {data.last_result.score_b}</span></div>
+          <div className={data.last_result.winner === "team_b" ? "live-result-winner" : ""}><strong>{data.last_result.team_b.join(" + ")}</strong><span>{sideLabel} B · {data.last_result.score_b}</span></div>
         </div>
         <p>Winner: <strong>{data.last_result.winner === "team_a" ? data.last_result.team_a.join(" + ") : data.last_result.team_b.join(" + ")}</strong></p>
       </div>}

@@ -32,21 +32,31 @@ class GameMatchController extends Controller
             $round = 1;
             $players = $playSession->players();
             $playerIds = $players->pluck('id')->all();
-            if (count($playerIds) < 4) {
-                return response()->json(['message' => 'At least four players are required.'], 422);
+            $playersPerSide = $playSession->play_type === 'singles' ? 1 : 2;
+            $playersPerMatch = $playersPerSide * 2;
+            if (count($playerIds) < $playersPerMatch) {
+                return response()->json(['message' => "At least {$playersPerMatch} players are required for {$playSession->play_type} play."], 422);
             }
 
             $created = [];
             shuffle($playerIds);
-            for ($index = 0; $index + 3 < count($playerIds); $index += 4) {
+            for ($index = 0; $index + $playersPerMatch - 1 < count($playerIds); $index += $playersPerMatch) {
                 $created[] = $playSession->matches()->create([
                     'tenant_id' => $playSession->tenant_id,
                     'round' => $round,
-                    'team_a' => array_slice($playerIds, $index, 2),
-                    'team_b' => array_slice($playerIds, $index + 2, 2),
+                    'team_a' => array_slice($playerIds, $index, $playersPerSide),
+                    'team_b' => array_slice($playerIds, $index + $playersPerSide, $playersPerSide),
                 ]);
             }
-            $waitingPlayerIds = array_slice($playerIds, intdiv(count($playerIds), 4) * 4);
+            $waitingPlayerIds = array_slice($playerIds, intdiv(count($playerIds), $playersPerMatch) * $playersPerMatch);
+            if ($playSession->play_type === 'singles' && $waitingPlayerIds !== []) {
+                $playSession->update([
+                    'bracket_state' => [
+                        'waiting_winner_teams' => array_map(fn (int $playerId) => [$playerId], $waitingPlayerIds),
+                        'waiting_loser_teams' => [],
+                    ],
+                ]);
+            }
 
             return response()->json([
                 'matches' => $created,
@@ -88,6 +98,12 @@ class GameMatchController extends Controller
                     $winnerTeams[] = $winner;
                     $loserTeams[] = $loser;
                 }
+            }
+
+            if ($playSession->format === 'open_play' && $playSession->play_type === 'doubles') {
+                $partnerHistory = $this->partnerHistory($playSession);
+                $winnerTeams = $this->randomPartners($winnerTeams, $partnerHistory);
+                $loserTeams = $this->randomPartners($loserTeams, $partnerHistory);
             }
 
             if (count($winnerTeams) === 1 && count($loserTeams) === 1) {
@@ -219,11 +235,15 @@ class GameMatchController extends Controller
 
             $reset = null;
             if ($game->bracket === 'final' && $winner === 'team_b') {
+                $resetTeams = [$game->team_a, $game->team_b];
+                if ($playSession->format === 'open_play' && $playSession->play_type === 'doubles') {
+                    $resetTeams = $this->randomPartners($resetTeams, $this->partnerHistory($playSession));
+                }
                 $reset = $playSession->matches()->create([
                     'tenant_id' => $playSession->tenant_id,
                     'round' => $game->round + 1,
-                    'team_a' => $game->team_a,
-                    'team_b' => $game->team_b,
+                    'team_a' => $resetTeams[0],
+                    'team_b' => $resetTeams[1],
                     'bracket' => 'reset',
                 ]);
             }
@@ -246,6 +266,57 @@ class GameMatchController extends Controller
         }
 
         return ['matches' => $matches, 'waiting' => array_slice($teams, count($matches) * 2)];
+    }
+
+    private function randomPartners(array $teams, array $partnerHistory): array
+    {
+        $players = array_values(array_unique(array_merge([], ...$teams)));
+        if (count($players) < 2 || count($players) % 2 !== 0) {
+            return $teams;
+        }
+
+        $bestPairing = array_chunk($players, 2);
+        $fewestRepeatPartners = PHP_INT_MAX;
+        for ($attempt = 0; $attempt < 64; $attempt++) {
+            shuffle($players);
+            $pairing = array_chunk($players, 2);
+            $repeatPartners = 0;
+            foreach ($pairing as $team) {
+                if (isset($partnerHistory[$this->partnerKey($team)])) {
+                    $repeatPartners++;
+                }
+            }
+            if ($repeatPartners < $fewestRepeatPartners) {
+                $bestPairing = $pairing;
+                $fewestRepeatPartners = $repeatPartners;
+            }
+            if ($repeatPartners === 0) {
+                break;
+            }
+        }
+
+        return $bestPairing;
+    }
+
+    private function partnerHistory(PlaySession $session): array
+    {
+        $history = [];
+        foreach ($session->matches()->get(['team_a', 'team_b']) as $match) {
+            foreach ([$match->team_a, $match->team_b] as $team) {
+                if (count($team) === 2) {
+                    $history[$this->partnerKey($team)] = true;
+                }
+            }
+        }
+
+        return $history;
+    }
+
+    private function partnerKey(array $team): string
+    {
+        sort($team, SORT_NUMERIC);
+
+        return implode(':', $team);
     }
 
     private function sessionQuery(Request $request)

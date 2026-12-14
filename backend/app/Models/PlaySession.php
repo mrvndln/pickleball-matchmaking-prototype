@@ -8,7 +8,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class PlaySession extends Model
 {
-    protected $fillable = ['tenant_id', 'name', 'status', 'format', 'public_token', 'bracket_state', 'started_at', 'completed_at'];
+    protected $fillable = ['tenant_id', 'name', 'status', 'format', 'play_type', 'public_token', 'bracket_state', 'started_at', 'completed_at'];
 
     protected function casts(): array
     {
