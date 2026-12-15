@@ -8,14 +8,17 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class PlaySession extends Model
 {
-    protected $fillable = ['tenant_id', 'name', 'status', 'format', 'play_type', 'public_token', 'bracket_state', 'started_at', 'completed_at'];
+    protected $fillable = ['tenant_id', 'name', 'status', 'format', 'play_type', 'tournament_format', 'team_assignment_mode', 'tournament_settings', 'teams_locked_at', 'team_pairing_history', 'public_token', 'bracket_state', 'started_at', 'completed_at'];
 
     protected function casts(): array
     {
         return [
             'bracket_state' => 'array',
+            'tournament_settings' => 'array',
+            'team_pairing_history' => 'array',
             'started_at' => 'datetime',
             'completed_at' => 'datetime',
+            'teams_locked_at' => 'datetime',
         ];
     }
 
@@ -32,5 +35,15 @@ class PlaySession extends Model
     public function matches(): HasMany
     {
         return $this->hasMany(GameMatch::class);
+    }
+
+    public function teams(): HasMany
+    {
+        return $this->hasMany(SessionTeam::class);
+    }
+
+    public function courts(): HasMany
+    {
+        return $this->hasMany(SessionCourt::class);
     }
 }

@@ -22,6 +22,11 @@ class GameMatch extends Model
         'started_at',
         'completed_at',
         'duration_seconds',
+        'court_id',
+        'scheduled_at',
+        'estimated_duration_minutes',
+        'completion_type',
+        'result_note',
     ];
 
     protected function casts(): array
@@ -31,6 +36,7 @@ class GameMatch extends Model
             'team_b' => 'array',
             'started_at' => 'datetime',
             'completed_at' => 'datetime',
+            'scheduled_at' => 'datetime',
         ];
     }
 
@@ -42,5 +48,15 @@ class GameMatch extends Model
     public function scoreEvents(): HasMany
     {
         return $this->hasMany(ScoreEvent::class);
+    }
+
+    public function games(): HasMany
+    {
+        return $this->hasMany(MatchGame::class, 'game_match_id')->orderBy('game_number');
+    }
+
+    public function court(): BelongsTo
+    {
+        return $this->belongsTo(SessionCourt::class, 'court_id');
     }
 }
