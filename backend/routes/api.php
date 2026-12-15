@@ -8,6 +8,11 @@ use App\Http\Controllers\Api\PlayerController;
 use App\Http\Controllers\Api\PlaySessionController;
 use App\Http\Controllers\Api\PublicDisplayController;
 use App\Http\Controllers\Api\SubscriptionPlanController;
+use App\Http\Controllers\Api\SessionTeamController;
+use App\Http\Controllers\Api\StandingsController;
+use App\Http\Controllers\Api\ReportController;
+use App\Http\Controllers\Api\CourtController;
+use App\Http\Controllers\Api\AuditLogController;
 use App\Http\Controllers\Api\TenantController;
 use Illuminate\Support\Facades\Route;
 
@@ -49,12 +54,33 @@ Route::prefix('v1')->group(function () {
                 Route::patch('/sessions/{session}/players/{player}', [PlayerController::class, 'update']);
                 Route::delete('/sessions/{session}/players/{player}', [PlayerController::class, 'destroy']);
 
+                Route::get('/sessions/{session}/teams', [SessionTeamController::class, 'index']);
+                Route::post('/sessions/{session}/teams/shuffle', [SessionTeamController::class, 'shuffle']);
+                Route::post('/sessions/{session}/teams', [SessionTeamController::class, 'store']);
+                Route::patch('/sessions/{session}/teams/{team}', [SessionTeamController::class, 'update']);
+                Route::delete('/sessions/{session}/teams/{team}', [SessionTeamController::class, 'destroy']);
+                Route::post('/sessions/{session}/teams/lock', [SessionTeamController::class, 'lock']);
+
+                Route::get('/sessions/{session}/standings', [StandingsController::class, 'index']);
+                Route::get('/sessions/{session}/reports', [ReportController::class, 'show']);
+                Route::get('/sessions/{session}/audit-log', [AuditLogController::class, 'index']);
+                Route::get('/sessions/{session}/courts', [CourtController::class, 'index']);
+                Route::post('/sessions/{session}/courts', [CourtController::class, 'store']);
+                Route::patch('/sessions/{session}/courts/{court}', [CourtController::class, 'update']);
+                Route::delete('/sessions/{session}/courts/{court}', [CourtController::class, 'destroy']);
+                Route::post('/sessions/{session}/matches/auto-assign-courts', [CourtController::class, 'autoAssign']);
+
                 Route::get('/sessions/{session}/matches', [GameMatchController::class, 'index']);
                 Route::post('/sessions/{session}/matches/generate', [GameMatchController::class, 'generate']);
+                Route::post('/sessions/{session}/matches/manual', [GameMatchController::class, 'manual']);
                 Route::post('/sessions/{session}/matches/advance', [GameMatchController::class, 'advance']);
                 Route::post('/sessions/{session}/matches/{match}/start', [GameMatchController::class, 'start']);
                 Route::post('/sessions/{session}/matches/{match}/score', [GameMatchController::class, 'changeScore']);
                 Route::post('/sessions/{session}/matches/{match}/end', [GameMatchController::class, 'end']);
+                Route::post('/sessions/{session}/matches/{match}/forfeit', [GameMatchController::class, 'forfeit']);
+                Route::post('/sessions/{session}/matches/{match}/cancel', [GameMatchController::class, 'cancel']);
+                Route::post('/sessions/{session}/matches/{match}/correct-result', [GameMatchController::class, 'correctResult']);
+                Route::post('/sessions/{session}/matches/{match}/schedule', [CourtController::class, 'schedule']);
             });
     });
 });

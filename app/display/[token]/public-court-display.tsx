@@ -7,18 +7,23 @@ type PublicMatch = {
   id: number;
   match_number: number;
   round: number;
-  bracket: "winner" | "loser" | "final" | "reset" | null;
+  bracket: "winner" | "loser" | "final" | "reset" | "group" | "third_place" | null;
   team_a: string[];
   team_b: string[];
   status: "queued" | "ongoing" | "completed";
   score_a: number;
   score_b: number;
+  games_won_a: number;
+  games_won_b: number;
+  game_scores: string[];
   winner: "team_a" | "team_b" | null;
   started_at: string | null;
   completed_at: string | null;
+  court: string | null;
+  scheduled_at: string | null;
 };
 type DisplayData = {
-  session: { id: number; name: string; status: "active" | "completed"; format: "tournament" | "open_play"; play_type?: "singles" | "doubles" };
+  session: { id: number; name: string; status: "active" | "completed"; format: "tournament" | "open_play"; play_type?: "singles" | "doubles"; tournament_format?: "single_elimination" | "double_elimination" | "round_robin" | "swiss" | "group_knockout" };
   tenant: { name: string; slug: string };
   ongoing_matches: PublicMatch[];
   queued_matches: PublicMatch[];
@@ -33,8 +38,8 @@ function elapsed(startedAt: string, now: number) {
   return `${String(minutes).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
 }
 
-function bracketLabel(match: PublicMatch) {
-  if (match.bracket === "final") return " · GRAND FINAL";
+function bracketLabel(match: PublicMatch, tournamentFormat?: string) {
+  if (match.bracket === "final") return tournamentFormat === "single_elimination" ? " · FINAL" : " · GRAND FINAL";
   if (match.bracket === "reset") return " · GRAND FINAL RESET";
   return "";
 }
@@ -79,15 +84,18 @@ export default function PublicCourtDisplay({ token }: { token: string }) {
       <div className="live-columns">
         <div className="live-box"><h3>NOW PLAYING</h3>
           {data.ongoing_matches.length ? data.ongoing_matches.map((match) => <div className="live-match" key={match.id}>
-            <small>MATCH {match.match_number} · ROUND {match.round}{bracketLabel(match)}</small>
+            <small>MATCH {match.match_number} · ROUND {match.round}{bracketLabel(match, data.session.tournament_format)}</small>
+            {match.court && <small>{match.court}{match.scheduled_at ? ` · ${new Date(match.scheduled_at).toLocaleString()}` : ""}</small>}
             <strong>{match.team_a.join(" + ")}</strong><span>VS</span><strong>{match.team_b.join(" + ")}</strong>
             <strong className="live-score">{match.score_a} — {match.score_b}</strong>
+            {match.game_scores.length > 0 && <small>SERIES {match.games_won_a}–{match.games_won_b} · GAMES {match.game_scores.join(", ")}</small>}
             {match.started_at && <strong className="live-elapsed">PLAYING FOR · {elapsed(match.started_at, now)}</strong>}
           </div>) : <p className="live-empty">No ongoing matches. Check back shortly.</p>}
         </div>
         <div className="live-box"><h3>UP NEXT</h3>
           {data.queued_matches.length ? data.queued_matches.map((match) => <div className="live-match" key={match.id}>
-            <small>MATCH {match.match_number} · ROUND {match.round}{bracketLabel(match)}</small>
+            <small>MATCH {match.match_number} · ROUND {match.round}{bracketLabel(match, data.session.tournament_format)}</small>
+            {match.court && <small>{match.court}{match.scheduled_at ? ` · ${new Date(match.scheduled_at).toLocaleString()}` : ""}</small>}
             <strong>{match.team_a.join(" + ")}</strong><span>VS</span><strong>{match.team_b.join(" + ")}</strong>
           </div>) : <p className="live-empty">No upcoming matches in queue.</p>}
         </div>
@@ -98,7 +106,7 @@ export default function PublicCourtDisplay({ token }: { token: string }) {
         <small>CHAMPION{data.champion.length > 1 ? "S" : ""}</small>
       </div>}
       {data.last_result && <div className="live-result">
-        <div className="live-result-heading">LAST RESULT · MATCH {data.last_result.match_number}{bracketLabel(data.last_result)}</div>
+        <div className="live-result-heading">LAST RESULT · MATCH {data.last_result.match_number}{bracketLabel(data.last_result, data.session.tournament_format)}</div>
         <div className="live-result-teams">
           <div className={data.last_result.winner === "team_a" ? "live-result-winner" : ""}><strong>{data.last_result.team_a.join(" + ")}</strong><span>{sideLabel} A · {data.last_result.score_a}</span></div>
           <b>—</b>
