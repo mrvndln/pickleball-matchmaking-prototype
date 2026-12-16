@@ -88,7 +88,9 @@ class PublicDisplayController extends Controller
                     ->values();
             }
         }
-        if ($champion === null && $session->format === 'open_play' && $session->status === 'completed' && $matches->where('status', 'completed')->isNotEmpty()) {
+        if ($champion === null && $session->format === 'open_play' && $session->status === 'completed'
+            && ! $session->matches->contains(fn (GameMatch $match) => $match->bracket === 'final')
+            && $matches->where('status', 'completed')->isNotEmpty()) {
             $leader = $this->standings->forSession($session)[0] ?? null;
             if ($leader) {
                 $champion = collect($leader['player_ids'])

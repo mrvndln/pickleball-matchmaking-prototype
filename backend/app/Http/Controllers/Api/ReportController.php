@@ -41,6 +41,7 @@ class ReportController extends Controller
             && $matches->every(fn ($match) => $match->status === 'completed');
         $openPlayWinnerIsChampion = $playSession->format === 'open_play'
             && $playSession->status === 'completed'
+            && ! $matches->contains(fn ($match) => $match->bracket === 'final')
             && $matches->where('status', 'completed')->isNotEmpty();
         if ($type === 'champions' && ($standingsWinnerIsChampion || $openPlayWinnerIsChampion)) {
             $finalStandings = $this->standings->forSession($playSession);

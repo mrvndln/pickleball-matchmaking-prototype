@@ -123,9 +123,9 @@ class GameMatchController extends Controller
                     'round' => $round,
                     'team_a' => array_slice($playerIds, $index, $playersPerSide),
                     'team_b' => array_slice($playerIds, $index + $playersPerSide, $playersPerSide),
-                    'bracket' => $playSession->format === 'tournament'
-                        && $playSession->tournament_format === 'single_elimination'
-                        && count($playerIds) === 2 ? 'final' : null,
+                    'bracket' => $playSession->format === 'open_play'
+                        ? 'winner'
+                        : ($playSession->tournament_format === 'single_elimination' && count($playerIds) === 2 ? 'final' : 'winner'),
                 ]);
             }
             $this->audit->record($playSession, $request->user()?->id, 'opening_round_generated', 'tournament', null, ['format' => $playSession->format === 'open_play' ? 'open_play' : $playSession->tournament_format, 'matches' => count($created)]);
@@ -153,6 +153,9 @@ class GameMatchController extends Controller
             if ($playSession->status !== 'active' || $playSession->format !== 'open_play') {
                 return response()->json(['message' => 'Manual match assignment is available only in an active Open Play session.'], 409);
             }
+            if ($playSession->matches()->where('status', '!=', 'queued')->exists()) {
+                return response()->json(['message' => 'Manual match assignment is available before the opening bracket matches start.'], 409);
+            }
             $playersPerSide = $playSession->play_type === 'singles' ? 1 : 2;
             $data = $request->validate([
                 'team_a' => ['required', 'array', 'size:'.$playersPerSide],
@@ -179,6 +182,7 @@ class GameMatchController extends Controller
                 'round' => $round,
                 'team_a' => array_map('intval', $data['team_a']),
                 'team_b' => array_map('intval', $data['team_b']),
+                'bracket' => $playSession->format === 'open_play' ? 'winner' : null,
             ]);
             $this->audit->record($playSession, $request->user()?->id, 'manual_match_created', 'match', $match->id, ['team_a' => $match->team_a, 'team_b' => $match->team_b, 'round' => $round]);
             return response()->json(['match' => $match], 201);
@@ -195,9 +199,6 @@ class GameMatchController extends Controller
             $latestRound = $playSession->matches()->max('round');
             if (! $latestRound) {
                 return response()->json(['message' => 'Generate the opening round first.'], 409);
-            }
-            if ($playSession->format === 'open_play' && ! $playSession->matches()->whereNotNull('bracket')->exists()) {
-                return response()->json(['message' => 'Open Play creates the next round automatically after every current match is completed.'], 409);
             }
             $state = $playSession->bracket_state ?? [];
             $playoffStage = ($state['stage'] ?? null) === 'playoff';
@@ -443,7 +444,8 @@ class GameMatchController extends Controller
             $game->update(['status' => 'cancelled', 'result_note' => 'Cancelled by organizer']);
             $this->audit->record($playSession, $request->user()?->id, 'match_cancelled', 'match', $game->id);
             $replacement = null;
-            if ($playSession->format === 'tournament') {
+            if ($playSession->format === 'tournament'
+                || ($playSession->format === 'open_play' && $game->bracket !== null)) {
                 $replacement = $playSession->matches()->create([
                     'tenant_id' => $playSession->tenant_id,
                     'round' => $game->round,
@@ -619,7 +621,7 @@ class GameMatchController extends Controller
 
             $reset = null;
             if ($game->bracket === 'final' && $winner === 'team_b'
-                && $playSession->format === 'tournament'
+                && in_array($playSession->format, ['tournament', 'open_play'], true)
                 && $playSession->tournament_format === 'double_elimination') {
                 $resetTeams = [$game->team_a, $game->team_b];
                 if ($playSession->format === 'open_play' && $playSession->play_type === 'doubles') {
@@ -670,7 +672,8 @@ class GameMatchController extends Controller
             $usesBracketProgression = in_array($format, ['single_elimination', 'double_elimination'], true)
                 || ($format === 'group_knockout' && $stage === 'knockout')
                 || (in_array($format, ['round_robin', 'swiss'], true) && $stage === 'playoff');
-            if ($playSession->format === 'tournament' && $usesBracketProgression) {
+            if (($playSession->format === 'tournament' && $usesBracketProgression)
+                || ($playSession->format === 'open_play' && $playSession->tournament_format === 'double_elimination')) {
                 $latestBracketRound = (int) $playSession->matches()->max('round');
                 $completedRound = $playSession->matches()->where('round', $latestBracketRound)->where('status', '!=', 'cancelled')->get();
                 if ($latestBracketRound > 0
